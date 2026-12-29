@@ -61,3 +61,60 @@ describe('filterAgents', () => {
     expect(filterAgents(roster, 'null')).toEqual([]);
   });
 });
+
+describe('filterAgents pinyin and ranking', () => {
+  const mixed = [
+    agent({ name: '代码助手', agent_id: 'coder', description: '写代码、查问题' }),
+    agent({ name: '文档助手', agent_id: 'docs', description: '整理文档' }),
+    agent({ name: '运维专家', agent_id: 'ops-zh', description: '服务器巡检' }),
+    agent({ name: 'Data Analyst', agent_id: 'data', description: '代码评审' }),
+  ];
+  const names = (rows: AgentSummary[]) => rows.map(a => a.name);
+
+  it('matches Chinese names by initials and full pinyin', () => {
+    expect(names(filterAgents(mixed, 'dm'))).toEqual(['代码助手', 'Data Analyst']);
+    // Data Analyst only matches through its description's pinyin, so it ranks last.
+    expect(names(filterAgents(mixed, 'daima'))).toEqual(['代码助手', 'Data Analyst']);
+    expect(names(filterAgents(mixed, 'dai ma'))).toEqual(['代码助手', 'Data Analyst']);
+    expect(names(filterAgents(mixed, 'yw'))).toEqual(['运维专家']);
+    expect(names(filterAgents(mixed, 'yunwei'))).toEqual(['运维专家']);
+  });
+
+  it('matches Chinese substrings and ranks a name hit over a description hit', () => {
+    expect(names(filterAgents(mixed, '代码'))).toEqual(['代码助手', 'Data Analyst']);
+    expect(names(filterAgents(mixed, '助手'))).toEqual(['代码助手', '文档助手']);
+  });
+
+  it('ranks exact, prefix, initials and fuzzy in tier order', () => {
+    const tiers = [
+      agent({ name: 'xdmx', agent_id: 'sub' }),
+      agent({ name: '代码助手', agent_id: 'initials' }),
+      agent({ name: 'dm', agent_id: 'exact' }),
+      agent({ name: 'dm helper', agent_id: 'prefix' }),
+    ];
+    expect(filterAgents(tiers, 'dm').map(a => a.agent_id)).toEqual([
+      'exact',
+      'prefix',
+      'initials',
+      'sub',
+    ]);
+  });
+
+  it('breaks tier ties by recent activity, then name', () => {
+    const recent = new Map([
+      ['docs', 2000],
+      ['coder', 1000],
+    ]);
+    expect(names(filterAgents(mixed, '助手', recent))).toEqual(['文档助手', '代码助手']);
+  });
+
+  it('matches English fuzzily and ignores case, spaces and hyphens', () => {
+    expect(names(filterAgents(mixed, 'DA'))).toContain('Data Analyst');
+    expect(names(filterAgents(mixed, 'data-analyst'))).toEqual(['Data Analyst']);
+    expect(names(filterAgents(mixed, 'dta'))).toEqual(['Data Analyst']);
+  });
+
+  it('does not fuzzy-match a single character', () => {
+    expect(filterAgents([agent({ name: '代码助手' })], 'q')).toEqual([]);
+  });
+});

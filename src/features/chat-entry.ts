@@ -20,6 +20,8 @@ export function isInstantChatEntry(params: unknown): boolean {
 
 let freshChatRisePending = false;
 let chatHomeAgentPending: AgentSummary | null = null;
+let expertPickerPending = false;
+const expertPickerListeners = new Set<() => void>();
 /**
  * The person asked for a blank conversation (the compose button). Stay on
  * the welcome screen until they pick an expert from the roster or relaunch.
@@ -58,7 +60,39 @@ export function consumeFreshChatRise(): boolean {
 export function resetChatEntry(): void {
   freshChatRisePending = false;
   chatHomeAgentPending = null;
+  expertPickerPending = false;
   stayOnBlankChat = false;
+}
+
+/**
+ * Ask the chat home to open the expert picker for a new conversation
+ * (the drawer's 新建对话 button, a thread's compose button). The home may
+ * already be focused under the drawer, so this also notifies subscribers
+ * instead of relying on a focus change alone.
+ */
+export function requestExpertPicker(): void {
+  expertPickerPending = true;
+  stayOnBlankChat = true;
+  for (const listener of expertPickerListeners) {
+    listener();
+  }
+}
+
+/** Consume the pending expert-picker request (one-shot). */
+export function consumeExpertPicker(): boolean {
+  if (!expertPickerPending) {
+    return false;
+  }
+  expertPickerPending = false;
+  return true;
+}
+
+/** Hear expert-picker requests while mounted; returns the unsubscribe. */
+export function subscribeExpertPicker(listener: () => void): () => void {
+  expertPickerListeners.add(listener);
+  return () => {
+    expertPickerListeners.delete(listener);
+  };
 }
 
 /**

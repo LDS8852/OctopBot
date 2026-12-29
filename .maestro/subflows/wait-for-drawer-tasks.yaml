@@ -1,0 +1,8 @@
+# The drawer task list is flat across experts: rows are visible as soon as
+# the groups load, with nothing to expand first.
+appId: com.tencent.octopbot
+---
+- extendedWaitUntil:
+    visible:
+      id: 'drawer-thread-.*'
+    timeout: 15000

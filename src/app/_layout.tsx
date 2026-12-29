@@ -22,6 +22,7 @@ import { canUseRemoteDesktop } from '@/core/desktop/access';
 import { AuthProvider, useAuth } from '@/features/auth';
 import { LoginScreen } from '@/features/LoginScreen';
 import { AppShellProvider, useAppShell } from '@/features/app-shell';
+import { markFreshChatRise, requestExpertPicker } from '@/features/chat-entry';
 import { CalendarSyncProvider } from '@/features/calendar-sync';
 import { ChatPreferencesProvider } from '@/features/chat-preferences';
 import { DeviceApprovalBanner } from '@/features/DeviceApprovalBanner';
@@ -82,7 +83,6 @@ function RootNavigator() {
     drawerGroups,
     drawerActiveChat,
     navigate,
-    loadGroupThreads,
     openThread,
     pinThread,
     renameThread,
@@ -198,10 +198,16 @@ function RootNavigator() {
                 onDismissed={finishDrawerClose}
                 activeChat={drawerActiveChat}
                 onNavigate={navigate}
+                onNewConversation={() => {
+                  // Land on the chat home with the expert picker open:
+                  // choosing an expert starts the blank conversation.
+                  markFreshChatRise();
+                  navigate('chat');
+                  requestExpertPicker();
+                }}
                 section={drawerSection(segments)}
                 accountName={user?.username ?? strings.me.notLoggedIn}
                 groups={drawerGroups}
-                onGroupPress={loadGroupThreads}
                 onThreadPress={openThread}
                 onThreadPin={pinThread}
                 onThreadRename={renameThread}

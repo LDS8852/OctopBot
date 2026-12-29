@@ -32,33 +32,37 @@ import {
   Monitor,
   Search,
   Settings,
+  SquarePen,
   Users,
 } from 'lucide-react-native';
 import { Gesture, GestureDetector } from 'react-native-gesture-handler';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { scheduleOnRN } from 'react-native-worklets';
 
-import { IconChevronDown, LogoHeader, MenuTokens } from '@/components/icons';
+import { LogoHeader, MenuTokens } from '@/components/icons';
 import { AgentAvatar } from '@/components/AgentAvatar';
 import { IconButton } from '@/components/IconButton';
-import { Collapsible } from '@/components/Collapsible';
 import { drawerWidth } from '@/core/adaptive-layout';
 import { DrawerThreadRow } from '@/components/DrawerThreadRow';
 import { EmptyState } from '@/components/ListStates';
 import { PressableHighlight } from '@/components/PressableHighlight';
 import { SearchField } from '@/components/SearchField';
-import { TypingDots } from '@/components/TypingDots';
 import { UnreadBadge } from '@/components/UnreadBadge';
-import { strongestActivity, type ThreadActivity } from '@/core/chat/thread-activity';
+import type { ThreadActivity } from '@/core/chat/thread-activity';
 import { useI18n } from '@/i18n/I18nProvider';
 import { GlassSurface } from '@/platform/glass';
 import { haptics } from '@/platform/haptics';
 import { TextPrompt } from '@/platform/text-prompt';
 import { countUnreadThreads } from '@/utils/count-unread';
 import type { DrawerSection } from '@/utils/drawer-section';
-import { filterThreadGroups, isDrawerGroupExpanded, sectionThreads } from '@/utils/drawer-threads';
 import {
-  CSS_EASE_OUT,
+  countThreadActivity,
+  filterFlatThreads,
+  flattenThreads,
+  sectionFlatThreads,
+  type DrawerActivityFilter,
+} from '@/utils/drawer-threads';
+import {
   EASE_SHEET,
   continuousCorners,
   layout,
@@ -67,7 +71,6 @@ import {
   typeScale,
   useTokens,
 } from '@/theme';
-import { remoteExpertTag } from '@/utils/remote-expert';
 
 /** A touch that travels further than this (pt) is a drag, not a tap. */
 const TAP_SLOP = 10;
@@ -100,22 +103,6 @@ function useTap(onTap: () => void) {
       onTap();
     },
   };
-}
-
-/** Chevron that turns with the expand state (UI-thread CSS transition). */
-function Chevron({ expanded, color }: { expanded: boolean; color: string }) {
-  // Reduce Motion: the chevron snaps to its new angle instead of turning.
-  const reduceMotion = useReducedMotion();
-  return (
-    <Animated.View
-      style={[
-        reduceMotion ? null : chevronTransition,
-        { transform: [{ rotate: expanded ? '0deg' : '-90deg' }] },
-      ]}
-    >
-      <IconChevronDown width={16} height={16} color={color} />
-    </Animated.View>
-  );
 }
 
 export interface DrawerThread {
@@ -162,17 +149,17 @@ interface AppDrawerProps {
   onClose: () => void;
   /** Fired once the close animation has finished — the parent unmounts then. */
   onDismissed: () => void;
-  /** The conversation on screen behind the drawer; its expert starts expanded. */
+  /** The conversation on screen behind the drawer; its row reads as current. */
   activeChat: { agentId: string; threadId: string } | null;
   onNavigate: (route: DrawerRoute) => void;
+  /** Start a new conversation: the parent opens the expert picker first. */
+  onNewConversation: () => void;
   /** The section on screen behind the drawer; its row reads as current. */
   section: DrawerSection | null;
   /** Signed-in account shown at the foot of the drawer (opens 我的). */
   accountName: string;
-  /** Task tree = agent groups with their threads. */
+  /** Per-expert thread groups; the drawer flattens them into one task list. */
   groups: DrawerTaskGroup[];
-  /** First expand of a group fetches its threads. */
-  onGroupPress: (group: DrawerTaskGroup) => void;
   /** Opens an existing conversation. */
   onThreadPress: (group: DrawerTaskGroup, thread: DrawerThread) => void;
   onThreadPin: (group: DrawerTaskGroup, thread: DrawerThread) => void;
@@ -186,28 +173,16 @@ interface AppDrawerProps {
 const CLOSE_DISTANCE = 96;
 /** Leftward flick speed (pt/s) that closes regardless of distance. */
 const CLOSE_VELOCITY = 700;
-/**
- * Threads shown per expert before the rest are folded away. The task tree is
- * a switcher, not an archive: three rows cover what a person is likely to
- * reopen, and a whole roster of expanded groups would bury the nav rows.
- */
-const THREAD_PREVIEW = 3;
-
-// Reanimated CSS transition; not in StyleSheet.create (core style types do
-// not know Reanimated's easing objects).
-const chevronTransition = {
-  transitionProperty: 'transform',
-  transitionDuration: motion.state,
-  transitionTimingFunction: CSS_EASE_OUT,
-} as const;
 
 /**
- * Left drawer per design: 40% scrim, 313-wide panel on tokens.bg (a little
- * wider on tablets, never the whole window; see `drawerWidth`) —
- * fixed logo + nav rows, then a 任务 section whose group list alone scrolls
- * (40px indented thread children). Open/close is `visible` timing; it closes
- * on a scrim tap, a leftward swipe on the panel, Android back and the
- * VoiceOver escape gesture.
+ * Left drawer: scrim, panel a little wider on tablets and never the whole
+ * window (see `drawerWidth`) — fixed logo, search and nav rows, then a
+ * 任务 section listing every expert's conversations flat, most recently
+ * active first, each row naming its expert. Grouping by expert buried the
+ * recent tasks of anyone with a long roster behind collapsed headers; the
+ * flat list is a switcher ordered the way people remember their work.
+ * Open/close is `visible` timing; it closes on a scrim tap, a leftward
+ * swipe on the panel, Android back and the VoiceOver escape gesture.
  */
 export function AppDrawer({
   visible,
@@ -215,10 +190,10 @@ export function AppDrawer({
   onDismissed,
   activeChat,
   onNavigate,
+  onNewConversation,
   section,
   accountName,
   groups,
-  onGroupPress,
   onThreadPress,
   onThreadPin,
   onThreadRename,
@@ -236,10 +211,8 @@ export function AppDrawer({
   const progress = useSharedValue(0);
   // Open fraction when the current drag began.
   const dragStart = useSharedValue(1);
-  const [expandedByAgent, setExpandedByAgent] = useState<Record<string, boolean>>({});
-  // Groups whose full thread list the reader asked for.
-  const [revealed, setRevealed] = useState<Record<string, boolean>>({});
   const [query, setQuery] = useState('');
+  const [activityFilter, setActivityFilter] = useState<DrawerActivityFilter>('all');
   // Date sections are counted from when the drawer opened; it remounts on
   // every open, so the boundaries are never more than one session old.
   const [now] = useState(() => Date.now());
@@ -260,10 +233,26 @@ export function AppDrawer({
     searchRef.current?.blur();
     Keyboard.dismiss();
   };
-  const shownGroups = useMemo(
-    () => filterThreadGroups(groups, query, strings.chat.newThread),
-    [groups, query, strings.chat.newThread],
+  // One flat list across experts, newest first; search and the activity
+  // chips narrow it without disturbing the date sections.
+  const flatThreads = useMemo(
+    () => flattenThreads<DrawerTaskGroup, DrawerThread>(groups),
+    [groups],
   );
+  const activityCounts = useMemo(() => countThreadActivity(flatThreads), [flatThreads]);
+  const shownSections = useMemo(
+    () =>
+      sectionFlatThreads(
+        filterFlatThreads(flatThreads, query, strings.chat.newThread, activityFilter),
+        now,
+      ),
+    [flatThreads, query, strings.chat.newThread, activityFilter, now],
+  );
+  // Chips earn their row only while something is live — or while a filter
+  // is active, so a task finishing under the reader cannot strand them on
+  // an empty list with no way back to 全部.
+  const showFilters =
+    activityCounts.replying > 0 || activityCounts.needsAnswer > 0 || activityFilter !== 'all';
 
   useEffect(() => {
     if (visible) {
@@ -397,18 +386,16 @@ export function AppDrawer({
               <LogoHeader width={62} height={21} color={t.textBody} />
             </View>
 
-            {groups.length > 0 ? (
-              <View style={styles.searchWrap}>
-                <SearchField
-                  ref={searchRef}
-                  value={query}
-                  onChangeText={setQuery}
-                  placeholder={strings.drawer.searchPlaceholder}
-                  clearLabel={strings.drawer.clearSearch}
-                  testID="drawer-search"
-                />
-              </View>
-            ) : null}
+            <View style={styles.searchWrap}>
+              <SearchField
+                ref={searchRef}
+                value={query}
+                onChangeText={setQuery}
+                placeholder={strings.drawer.searchPlaceholder}
+                clearLabel={strings.drawer.clearSearch}
+                testID="drawer-search"
+              />
+            </View>
 
             {/* Results get the room while a query is typed; clearing it brings
             the destinations back. */}
@@ -439,176 +426,144 @@ export function AppDrawer({
                 onPress={() => onNavigate('automation')}
               />
               <View style={[styles.navDivider, { backgroundColor: t.separator }]} />
-              <NavRow
-                icon={<BookOpen size={20} color={t.textBody} />}
-                label={strings.drawer.knowledge}
-                testID="drawer-knowledge"
-                onPress={() => onNavigate('knowledge')}
-              />
-              <NavRow
-                icon={<Blocks size={20} color={t.textBody} />}
-                label={strings.drawer.connectApps}
-                testID="drawer-connect"
-                onPress={() => onNavigate('connect')}
-              />
-              {showRemoteDesktop ? (
-                <NavRow
-                  icon={<Monitor size={20} color={t.textBody} />}
-                  label={strings.drawer.remoteDesktop}
-                  testID="drawer-remote-desktop"
-                  onPress={() => onNavigate('remote-desktop')}
+              {/* Secondary destinations share one compact row so the task
+              list keeps the height; labels stay, targets stay 44pt. */}
+              <View style={styles.secondaryRow}>
+                <SecondaryNavItem
+                  icon={<BookOpen size={19} color={t.textBody} />}
+                  label={strings.drawer.knowledge}
+                  testID="drawer-knowledge"
+                  onPress={() => onNavigate('knowledge')}
                 />
-              ) : null}
-              <NavRow
-                icon={<MenuTokens width={20} height={20} color={t.textBody} />}
-                label={strings.drawer.tokens}
-                testID="drawer-tokens"
-                onPress={() => onNavigate('usage')}
-              />
+                <SecondaryNavItem
+                  icon={<Blocks size={19} color={t.textBody} />}
+                  label={strings.drawer.connectApps}
+                  testID="drawer-connect"
+                  onPress={() => onNavigate('connect')}
+                />
+                {showRemoteDesktop ? (
+                  <SecondaryNavItem
+                    icon={<Monitor size={19} color={t.textBody} />}
+                    label={strings.drawer.remoteDesktop}
+                    testID="drawer-remote-desktop"
+                    onPress={() => onNavigate('remote-desktop')}
+                  />
+                ) : null}
+                <SecondaryNavItem
+                  icon={<MenuTokens width={19} height={19} color={t.textBody} />}
+                  label={strings.drawer.tokensShort}
+                  accessibilityLabel={strings.drawer.tokens}
+                  testID="drawer-tokens"
+                  onPress={() => onNavigate('usage')}
+                />
+              </View>
             </View>
 
-            {groups.length > 0 ? (
-              <View style={styles.tasksSection} testID="drawer-tasks">
-                <View style={styles.tasksHeader}>
-                  <Text
-                    accessibilityRole="header"
-                    style={[styles.tasksTitle, { color: t.textTertiary }]}
-                  >
-                    {strings.drawer.tasks}
-                  </Text>
-                  <IconChevronDown width={16} height={16} color={t.textTertiary} />
-                </View>
-
-                <ScrollView
-                  style={styles.tasksScroll}
-                  // Content width follows the scroll view — a fixed 313pt pin
-                  // was a hairline wider than the bordered viewport and let
-                  // iOS rubber-band the whole panel sideways. The list locks to
-                  // the vertical axis so a sideways drag cannot move it either.
-                  alwaysBounceHorizontal={false}
-                  directionalLockEnabled
-                  overScrollMode="never"
-                  contentContainerStyle={styles.tasksScrollContent}
-                  showsVerticalScrollIndicator={false}
-                  showsHorizontalScrollIndicator={false}
-                  // Scrolling the results puts the search keyboard away; a tap
-                  // on a row still lands while it is up.
-                  keyboardDismissMode="on-drag"
-                  keyboardShouldPersistTaps="handled"
+            <View style={styles.tasksSection} testID="drawer-tasks">
+              <NewConversationButton
+                label={strings.drawer.newConversation}
+                onPress={onNewConversation}
+              />
+              <View style={styles.tasksHeader}>
+                <Text
+                  accessibilityRole="header"
+                  style={[styles.tasksTitle, { color: t.textTertiary }]}
                 >
-                  {shownGroups.map(group => {
-                    // Matches are never hidden behind a collapsed group: a search
-                    // opens every group and leaves the saved state for later.
-                    const expanded = isDrawerGroupExpanded(
-                      group.agentId,
-                      activeChat?.agentId ?? null,
-                      expandedByAgent,
-                      searching,
-                    );
-                    // A search shows every match; otherwise the preview folds
-                    // the rest away until asked for.
-                    const showAll = searching || (revealed[group.agentId] ?? false);
-                    const visible = showAll ? group.items : group.items.slice(0, THREAD_PREVIEW);
-                    const hidden = group.items.length - visible.length;
-                    const moreLabel = showAll
-                      ? strings.drawer.showFewer
-                      : strings.drawer.moreThreads(hidden);
-                    // Conversations with unread messages — the group capsule
-                    // counts rows, mirroring what each row shows.
-                    const groupUnread = group.items.filter(item => item.unreadCount > 0).length;
-                    // Live state the rows cannot show — the group is collapsed,
-                    // or the conversation is folded past the preview — moves up
-                    // to the group header.
-                    const hiddenActivity = strongestActivity(
-                      (expanded ? group.items.slice(visible.length) : group.items).map(
-                        item => item.activity,
-                      ),
-                    );
-                    const renderRow = (item: DrawerThread) => {
-                      const title = item.title || strings.chat.newThread;
+                  {strings.drawer.tasks}
+                </Text>
+              </View>
+              {showFilters ? (
+                <View style={styles.filterRow}>
+                  <FilterChip
+                    label={strings.drawer.filters.all}
+                    selected={activityFilter === 'all'}
+                    testID="drawer-filter-all"
+                    onPress={() => setActivityFilter('all')}
+                  />
+                  <FilterChip
+                    label={`${strings.drawer.filters.replying} ${activityCounts.replying}`}
+                    selected={activityFilter === 'replying'}
+                    testID="drawer-filter-replying"
+                    onPress={() => setActivityFilter('replying')}
+                  />
+                  <FilterChip
+                    label={`${strings.drawer.filters.needsAnswer} ${activityCounts.needsAnswer}`}
+                    selected={activityFilter === 'needsAnswer'}
+                    testID="drawer-filter-needs-answer"
+                    onPress={() => setActivityFilter('needsAnswer')}
+                  />
+                </View>
+              ) : null}
+
+              <ScrollView
+                style={styles.tasksScroll}
+                // Content width follows the scroll view; the list locks to
+                // the vertical axis so a sideways drag cannot move it.
+                alwaysBounceHorizontal={false}
+                directionalLockEnabled
+                overScrollMode="never"
+                contentContainerStyle={styles.tasksScrollContent}
+                showsVerticalScrollIndicator={false}
+                showsHorizontalScrollIndicator={false}
+                // Scrolling the results puts the search keyboard away; a tap
+                // on a row still lands while it is up.
+                keyboardDismissMode="on-drag"
+                keyboardShouldPersistTaps="handled"
+              >
+                {shownSections.map(({ section: dateSection, items }) => (
+                  <Fragment key={dateSection}>
+                    <Text
+                      accessibilityRole="header"
+                      style={[styles.sectionLabel, { color: t.textTertiary }]}
+                      numberOfLines={1}
+                    >
+                      {strings.drawer.sections[dateSection]}
+                    </Text>
+                    {items.map(({ group, thread }) => {
+                      const title = thread.title || strings.chat.newThread;
                       return (
                         <DrawerThreadRow
-                          key={item.threadId}
-                          thread={item}
+                          key={`${group.agentId}\n${thread.threadId}`}
+                          group={group}
+                          thread={thread}
                           title={title}
-                          onOpen={() => onThreadPress(group, { ...item, title })}
-                          onPin={() => onThreadPin(group, item)}
+                          now={now}
+                          active={
+                            activeChat?.agentId === group.agentId &&
+                            activeChat?.threadId === thread.threadId
+                          }
+                          onOpen={() => onThreadPress(group, { ...thread, title })}
+                          onPin={() => onThreadPin(group, thread)}
                           onRename={() => {
                             releaseSearch();
-                            setRenameTarget({ group, thread: item });
+                            setRenameTarget({ group, thread });
                             setRenameOpen(true);
                           }}
-                          onDelete={() => onThreadDelete(group, item)}
+                          onDelete={() => onThreadDelete(group, thread)}
                           onActionsOpen={releaseSearch}
                         />
                       );
-                    };
-                    return (
-                      <View key={group.agentId}>
-                        <GroupRow
-                          group={group}
-                          expanded={expanded}
-                          unreadCount={groupUnread}
-                          activity={hiddenActivity}
-                          onPress={() => {
-                            if (searching) {
-                              return;
-                            }
-                            setExpandedByAgent(prev => ({ ...prev, [group.agentId]: !expanded }));
-                            if (!expanded) {
-                              onGroupPress(group);
-                            }
-                          }}
-                        />
-                        <Collapsible expanded={expanded}>
-                          {/* Date labels only on a full list: over a
-                          three-row preview they would outnumber the rows. */}
-                          {showAll
-                            ? sectionThreads(visible, now).map(({ section, items }) => (
-                                <Fragment key={section}>
-                                  <Text
-                                    accessibilityRole="header"
-                                    style={[styles.sectionLabel, { color: t.textTertiary }]}
-                                    numberOfLines={1}
-                                  >
-                                    {strings.drawer.sections[section]}
-                                  </Text>
-                                  {items.map(renderRow)}
-                                </Fragment>
-                              ))
-                            : visible.map(renderRow)}
-                          {!searching && group.items.length > THREAD_PREVIEW ? (
-                            <MoreThreadsRow
-                              label={moreLabel}
-                              testID={`drawer-more-${group.agentId}`}
-                              onPress={() => {
-                                haptics.selection();
-                                setRevealed(prev => ({ ...prev, [group.agentId]: !showAll }));
-                              }}
-                            />
-                          ) : null}
-                          {group.threadsLoaded && group.items.length === 0 ? (
-                            <Text style={[styles.childEmpty, { color: t.textTertiary }]}>—</Text>
-                          ) : null}
-                        </Collapsible>
-                      </View>
-                    );
-                  })}
-                  {searching && shownGroups.length === 0 ? (
-                    <View testID="drawer-search-empty">
-                      <EmptyState
-                        icon={<Search size={22} color={t.textTertiary} />}
-                        title={strings.drawer.noResults}
-                        hint={strings.drawer.noResultsHint}
-                        inline
-                      />
-                    </View>
-                  ) : null}
-                </ScrollView>
-              </View>
-            ) : (
-              <View style={styles.fill} />
-            )}
+                    })}
+                  </Fragment>
+                ))}
+                {shownSections.length === 0 ? (
+                  <View testID="drawer-search-empty">
+                    <EmptyState
+                      icon={<Search size={22} color={t.textTertiary} />}
+                      title={
+                        flatThreads.length === 0 ? strings.drawer.noTasks : strings.drawer.noResults
+                      }
+                      hint={
+                        flatThreads.length === 0
+                          ? strings.drawer.noTasksHint
+                          : strings.drawer.noResultsHint
+                      }
+                      inline
+                    />
+                  </View>
+                ) : null}
+              </ScrollView>
+            </View>
 
             <View style={[styles.footer, { borderTopColor: t.separator }]}>
               <AccountRow
@@ -650,13 +605,81 @@ export function AppDrawer({
   );
 }
 
-/** Muted row that reveals or folds the threads past the preview. */
-function MoreThreadsRow({
+/** The one filled action in the drawer: pick an expert, start talking. */
+function NewConversationButton({ label, onPress }: { label: string; onPress: () => void }) {
+  const t = useTokens();
+  const tap = useTap(onPress);
+  return (
+    <PressableHighlight
+      accessibilityRole="button"
+      accessibilityLabel={label}
+      testID="drawer-new-conversation"
+      highlightInset="flush"
+      highlightRadius={radius.card}
+      style={[styles.newConversation, { backgroundColor: t.accent }]}
+      {...tap}
+    >
+      <SquarePen size={18} color={t.textInverse} />
+      <Text style={[styles.newConversationLabel, { color: t.textInverse }]} numberOfLines={1}>
+        {label}
+      </Text>
+    </PressableHighlight>
+  );
+}
+
+/** Activity filter chip; the counts ride in the label (执行中 2). */
+function FilterChip({
   label,
+  selected,
   testID,
   onPress,
 }: {
   label: string;
+  selected: boolean;
+  testID: string;
+  onPress: () => void;
+}) {
+  const t = useTokens();
+  const tap = useTap(() => {
+    haptics.selection();
+    onPress();
+  });
+  return (
+    <PressableHighlight
+      accessibilityRole="button"
+      accessibilityLabel={label}
+      accessibilityState={{ selected }}
+      testID={testID}
+      highlightInset="flush"
+      highlightRadius={radius.card}
+      style={[styles.filterChip, { backgroundColor: selected ? t.accent : t.overlaySubtle }]}
+      {...tap}
+    >
+      <Text
+        style={[
+          styles.filterChipLabel,
+          selected ? styles.filterChipLabelSelected : null,
+          { color: selected ? t.textInverse : t.textSecondary },
+        ]}
+        numberOfLines={1}
+      >
+        {label}
+      </Text>
+    </PressableHighlight>
+  );
+}
+
+/** Secondary destination in the compact row: glyph over a short label. */
+function SecondaryNavItem({
+  icon,
+  label,
+  accessibilityLabel,
+  testID,
+  onPress,
+}: {
+  icon: ReactNode;
+  label: string;
+  accessibilityLabel?: string;
   testID: string;
   onPress: () => void;
 }) {
@@ -665,88 +688,17 @@ function MoreThreadsRow({
   return (
     <PressableHighlight
       accessibilityRole="button"
-      accessibilityLabel={label}
+      accessibilityLabel={accessibilityLabel ?? label}
       testID={testID}
       highlightInset="flush"
       highlightRadius={radius.card}
-      style={styles.moreRow}
+      style={styles.secondaryItem}
       {...tap}
     >
-      <Text style={[styles.moreLabel, { color: t.textSecondary }]}>{label}</Text>
-    </PressableHighlight>
-  );
-}
-
-/**
- * Agent group header: avatar, name, live-state marker, unread capsule and
- * the chevron.
- */
-function GroupRow({
-  group,
-  expanded,
-  unreadCount,
-  activity,
-  onPress,
-}: {
-  group: DrawerTaskGroup;
-  expanded: boolean;
-  unreadCount: number;
-  /** Strongest state among the conversations not shown as rows. */
-  activity: ThreadActivity;
-  onPress: () => void;
-}) {
-  const t = useTokens();
-  const { t: strings } = useI18n();
-  const tag = remoteExpertTag(
-    { bridge: group.bridge, bridge_connection_name: group.bridgeConnectionName },
-    strings.experts.remoteTag,
-  );
-  const tap = useTap(onPress);
-  const activityLabel = activity === 'idle' ? null : strings.drawer.groupActivity[activity];
-  const accessibilityLabel = [group.name, tag, activityLabel].filter(Boolean).join(', ');
-  return (
-    <PressableHighlight
-      accessibilityRole="button"
-      accessibilityLabel={accessibilityLabel}
-      accessibilityState={{ expanded }}
-      testID={`drawer-group-${group.agentId}`}
-      highlightInset="flush"
-      highlightRadius={radius.card}
-      style={styles.groupRow}
-      {...tap}
-    >
-      <AgentAvatar
-        name={group.name}
-        iconName={group.iconName}
-        iconUrl={group.iconUrl}
-        color={group.color}
-        size={20}
-        fallbackTextSecondary={t.textBody}
-      />
-      <Text
-        style={[styles.groupName, { color: t.textBody }]}
-        numberOfLines={1}
-        ellipsizeMode="tail"
-      >
-        {group.name}
+      {icon}
+      <Text style={[styles.secondaryLabel, { color: t.textSecondary }]} numberOfLines={1}>
+        {label}
       </Text>
-      {tag ? (
-        <Text style={[styles.groupTag, { color: t.textTertiary }]} numberOfLines={1}>
-          {tag}
-        </Text>
-      ) : null}
-      {activity === 'replying' ? <TypingDots compact color={t.accent} /> : null}
-      {activity === 'needsAnswer' ? (
-        // A ringed dot: the solid capsule beside it already means unread.
-        <View
-          testID={`drawer-group-needs-answer-${group.agentId}`}
-          style={[styles.needsAnswerRing, { backgroundColor: t.accentSoft }]}
-        >
-          <View style={[styles.needsAnswerCore, { backgroundColor: t.accent }]} />
-        </View>
-      ) : null}
-      {unreadCount > 0 ? <UnreadBadge count={unreadCount} /> : null}
-      <Chevron expanded={expanded} color={t.textTertiary} />
     </PressableHighlight>
   );
 }
@@ -879,9 +831,6 @@ const styles = StyleSheet.create({
     marginHorizontal: 12,
     marginVertical: 6,
   },
-  fill: {
-    flex: 1,
-  },
   footer: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -928,59 +877,64 @@ const styles = StyleSheet.create({
     gap: 2,
     paddingBottom: 8,
   },
-  groupRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 8,
-    minHeight: layout.rowMinHeight,
-    borderRadius: radius.card,
-    ...continuousCorners,
-    paddingHorizontal: 12,
-    paddingVertical: 8,
-  },
-  groupTag: {
-    ...typeScale.caption1,
-    flexShrink: 1,
-    maxWidth: '45%',
-  },
-  groupName: {
-    flex: 1,
-    ...typeScale.body,
-  },
-  needsAnswerRing: {
-    width: 14,
-    height: 14,
-    borderRadius: 7,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  needsAnswerCore: {
-    width: 8,
-    height: 8,
-    borderRadius: 4,
-  },
-  moreRow: {
-    minHeight: layout.rowMinHeight,
-    justifyContent: 'center',
-    paddingLeft: 40,
-    paddingRight: 12,
-    borderRadius: radius.card,
-    ...continuousCorners,
-    paddingVertical: 6,
-  },
-  moreLabel: {
-    ...typeScale.subheadline,
-  },
   sectionLabel: {
     ...typeScale.footnote,
-    paddingLeft: 40,
-    paddingRight: 12,
+    paddingHorizontal: 12,
     paddingTop: 10,
     paddingBottom: 2,
   },
-  childEmpty: {
-    paddingLeft: 40,
-    paddingVertical: 8,
+  secondaryRow: {
+    flexDirection: 'row',
+    gap: 2,
+  },
+  secondaryItem: {
+    flex: 1,
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 3,
+    minHeight: layout.hitTarget,
+    borderRadius: radius.card,
+    ...continuousCorners,
+    paddingHorizontal: 4,
+    paddingVertical: 6,
+  },
+  secondaryLabel: {
+    ...typeScale.caption1,
+  },
+  newConversation: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 8,
+    minHeight: layout.hitTarget,
+    borderRadius: radius.card,
+    ...continuousCorners,
+    paddingHorizontal: 12,
+    paddingVertical: 10,
+  },
+  newConversationLabel: {
     ...typeScale.callout,
+    fontWeight: '600',
+  },
+  filterRow: {
+    flexDirection: 'row',
+    gap: 6,
+    paddingHorizontal: 12,
+    paddingBottom: 6,
+  },
+  filterChip: {
+    minHeight: layout.hitTarget,
+    justifyContent: 'center',
+    borderRadius: radius.card,
+    ...continuousCorners,
+    paddingHorizontal: 12,
+    paddingVertical: 6,
+  },
+  filterChipLabel: {
+    ...typeScale.footnote,
+    fontWeight: '500',
+  },
+  filterChipLabelSelected: {
+    fontWeight: '600',
   },
 });

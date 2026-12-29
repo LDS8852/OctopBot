@@ -12,7 +12,7 @@ appId: com.tencent.octopbot
       id: 'drawer-search'
     timeout: 15000
 
-- runFlow: subflows/expand-first-drawer-group.yaml
+- runFlow: subflows/wait-for-drawer-tasks.yaml
 
 # A query that matches nothing shows the empty state and hides the nav rows.
 - tapOn:

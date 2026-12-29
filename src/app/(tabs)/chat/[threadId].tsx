@@ -142,7 +142,7 @@ import { HitlCallSummary, HitlPolicyNotice, HitlSessionChoices } from '@/feature
 import { HitlQuestionStepper } from '@/features/chat-question-card';
 import { useNotifications } from '@/features/notifications-context';
 import { useDeviceTools } from '@/features/device-tools-context';
-import { markFreshChatRise } from '@/features/chat-entry';
+import { markFreshChatRise, requestExpertPicker } from '@/features/chat-entry';
 import { takeChatHandoff } from '@/features/chat-handoff';
 import { useImageAttachments } from '@/features/useImageAttachments';
 import { useThreadShare } from '@/features/useThreadShare';
@@ -2396,6 +2396,9 @@ export default function ThreadScreen() {
             onCompose={() => {
               haptics.selection();
               markFreshChatRise();
+              // Pick the expert first; the chat home opens the picker and
+              // the choice starts a blank conversation with them.
+              requestExpertPicker();
               navigation.setOptions?.({ animation: 'none' });
               // The chat stack is anchored on its home, so it is always under
               // this thread.
