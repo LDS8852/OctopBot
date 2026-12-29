@@ -369,6 +369,10 @@ export default function ThreadScreen() {
       ? draftKey({ server: baseUrl, userId: user.id, agentId, threadId: draftThreadId })
       : undefined;
   const instantScrollRef = useRef(false);
+  // The home handoff auto-send must fire once per route instance, even if
+  // the bootstrap effect re-runs (dep identity churn would otherwise
+  // dispatch reset/userSend in a loop: Maximum update depth exceeded).
+  const autoSentRef = useRef(false);
   // Screen-reader announcements only speak for the thread on screen.
   // Tracked by focus effects: reading `navigation.isFocused()` during render
   // can return a stale value (and React Navigation warns about it).
@@ -1249,7 +1253,8 @@ export default function ThreadScreen() {
       }
     };
 
-    if (autoText !== null) {
+    if (autoText !== null && !autoSentRef.current) {
+      autoSentRef.current = true;
       const attachments =
         autoAttachments && autoAttachments.length > 0 ? autoAttachments : undefined;
       dispatch({ type: 'reset' });

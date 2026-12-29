@@ -21,6 +21,7 @@ interface Props {
 
 interface State {
   error: Error | null;
+  componentStack?: string;
 }
 
 /**
@@ -34,8 +35,9 @@ export class ErrorBoundary extends Component<Props, State> {
     return { error };
   }
 
-  componentDidCatch(_error: Error, _info: ErrorInfo): void {
-    // Intentionally no logging of message/stack — those can carry user text.
+  componentDidCatch(_error: Error, info: ErrorInfo): void {
+    // Diagnostic build only: keep the component stack for the crash screen.
+    this.setState({ componentStack: info.componentStack ?? undefined });
   }
 
   private retry = (): void => {
@@ -55,7 +57,10 @@ export class ErrorBoundary extends Component<Props, State> {
         <Text selectable style={[styles.hint, { color: colors.textSecondary, fontSize: 11 }]}>
           {String(this.state.error?.message ?? this.state.error)}
           {'\n'}
-          {String(this.state.error?.stack ?? '').split('\n').slice(0, 8).join('\n')}
+          {String(this.state.componentStack ?? this.state.error?.stack ?? '')
+            .split('\n')
+            .slice(0, 14)
+            .join('\n')}
         </Text>
         <PressableScale
           accessibilityRole="button"
