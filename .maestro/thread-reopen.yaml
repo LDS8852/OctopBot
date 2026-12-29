@@ -12,10 +12,8 @@ appId: com.tencent.octopbot
     visible:
       id: 'drawer-tasks'
     timeout: 15000
-# The home drawer starts folded; nothing opens until an expert is tapped.
-- assertNotVisible:
-    id: 'drawer-thread-.*'
-- runFlow: subflows/expand-first-drawer-group.yaml
+# The task list is flat across experts, newest first.
+- runFlow: subflows/wait-for-drawer-tasks.yaml
 - scrollUntilVisible:
     element:
       id: 'drawer-thread-.*'
@@ -56,17 +54,13 @@ appId: com.tencent.octopbot
     timeout: 20000
 - assertVisible:
     id: 'composer-input'
-# Reopening the drawer from the thread shows its expert without another tap.
+# Reopening the drawer from the thread shows the flat list and the
+# new-conversation entry without another tap.
 - tapOn:
     id: 'header-menu'
 - extendedWaitUntil:
     visible:
       id: 'drawer-thread-.*'
     timeout: 15000
-- tapOn:
-    id: 'drawer-group-(?!needs-answer-).*'
-    index: 0
-- extendedWaitUntil:
-    notVisible:
-      id: 'drawer-thread-.*'
-    timeout: 5000
+- assertVisible:
+    id: 'drawer-new-conversation'

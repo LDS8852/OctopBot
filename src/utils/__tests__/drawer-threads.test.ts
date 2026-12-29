@@ -1,7 +1,9 @@
 import {
-  filterThreadGroups,
-  isDrawerGroupExpanded,
+  countThreadActivity,
+  filterFlatThreads,
+  flattenThreads,
   parseThreadTime,
+  sectionFlatThreads,
   sectionThreads,
   threadActivityTime,
   threadSection,
@@ -154,64 +156,165 @@ describe('sectionThreads', () => {
   });
 });
 
-describe('filterThreadGroups', () => {
+describe('flattenThreads', () => {
+  const thread = (
+    threadId: string,
+    lastActive: number | null,
+    extra: { pinned?: boolean; activity?: string; title?: string } = {},
+  ) => ({
+    threadId,
+    title: extra.title ?? threadId,
+    pinned: extra.pinned ?? false,
+    lastActive,
+    activity: extra.activity ?? 'idle',
+  });
   const groups = [
     {
-      name: 'Ops Bot',
-      items: [{ title: 'Disk usage report' }, { title: '' }, { title: '周报草稿' }],
+      agentId: 'writer',
+      name: 'Writer',
+      items: [thread('w-old', local(2026, 12, 7, 9)), thread('w-new', local(2026, 12, 8, 9))],
     },
-    { name: 'Writer', items: [{ title: 'Weekly REPORT outline' }, { title: 'Poem' }] },
+    {
+      agentId: 'coder',
+      name: '代码助手',
+      items: [thread('c-mid', local(2026, 12, 8, 8)), thread('c-none', null)],
+    },
   ];
 
-  it('returns every group for a blank query', () => {
-    expect(filterThreadGroups(groups, '  ', 'New chat')).toEqual(groups);
+  it('merges every expert into one list, newest first, unknown times last', () => {
+    expect(flattenThreads(groups).map(e => e.thread.threadId)).toEqual([
+      'w-new',
+      'c-mid',
+      'w-old',
+      'c-none',
+    ]);
   });
 
-  it('matches thread titles case-insensitively and drops empty groups', () => {
-    expect(filterThreadGroups(groups, 'report', 'New chat')).toEqual([
-      { name: 'Ops Bot', items: [{ title: 'Disk usage report' }] },
-      { name: 'Writer', items: [{ title: 'Weekly REPORT outline' }] },
+  it('breaks time ties on the composite key, not group order', () => {
+    const at = local(2026, 12, 8, 9);
+    const tied = [
+      { agentId: 'zeta', name: 'Z', items: [thread('a', at)] },
+      { agentId: 'alpha', name: 'A', items: [thread('z', at), thread('b', at)] },
+    ];
+    expect(flattenThreads(tied).map(e => `${e.group.agentId}/${e.thread.threadId}`)).toEqual([
+      'alpha/b',
+      'alpha/z',
+      'zeta/a',
     ]);
-    expect(filterThreadGroups(groups, '周报', 'New chat')).toEqual([
-      { name: 'Ops Bot', items: [{ title: '周报草稿' }] },
+    expect(flattenThreads([...tied].reverse()).map(e => e.thread.threadId)).toEqual([
+      'b',
+      'z',
+      'a',
     ]);
-    expect(filterThreadGroups(groups, 'nothing like this', 'New chat')).toEqual([]);
   });
 
-  it('keeps all threads of a group whose expert name matches', () => {
-    expect(filterThreadGroups(groups, ' ops ', 'New chat')).toEqual([groups[0]]);
+  it('lists a duplicated conversation once', () => {
+    const dup = [
+      { agentId: 'a', name: 'A', items: [thread('t1', 1000), thread('t1', 1000)] },
+      { agentId: 'b', name: 'B', items: [thread('t1', 2000)] },
+    ];
+    expect(flattenThreads(dup)).toHaveLength(2);
   });
 
-  it('matches untitled threads by the label shown for them', () => {
-    expect(filterThreadGroups(groups, 'new chat', 'New chat')).toEqual([
-      { name: 'Ops Bot', items: [{ title: '' }] },
+  it('sections the flat list with pinned only under Pinned', () => {
+    const flat = flattenThreads([
+      {
+        agentId: 'a',
+        name: 'A',
+        items: [
+          thread('pinned-today', local(2026, 12, 8, 9), { pinned: true }),
+          thread('pinned-old', local(2026, 10, 1), { pinned: true }),
+          thread('today', local(2026, 12, 8, 8)),
+          thread('yesterday', local(2026, 12, 7, 8)),
+        ],
+      },
     ]);
+    expect(
+      sectionFlatThreads(flat, NOW).map(({ section, items }) => [
+        section,
+        items.map(e => e.thread.threadId),
+      ]),
+    ).toEqual([
+      ['pinned', ['pinned-today', 'pinned-old']],
+      ['today', ['today']],
+      ['yesterday', ['yesterday']],
+    ]);
+  });
+
+  it('counts live activity for the filter chips', () => {
+    const flat = flattenThreads([
+      {
+        agentId: 'a',
+        name: 'A',
+        items: [
+          thread('r1', 1, { activity: 'replying' }),
+          thread('r2', 2, { activity: 'replying' }),
+          thread('n1', 3, { activity: 'needsAnswer' }),
+          thread('i1', 4),
+        ],
+      },
+    ]);
+    expect(countThreadActivity(flat)).toEqual({ replying: 2, needsAnswer: 1 });
   });
 });
 
-describe('isDrawerGroupExpanded', () => {
-  const expertIds = ['researcher', 'writer', 'planner'];
-  const expanded = (
-    activeAgentId: string | null,
-    toggled: Record<string, boolean> = {},
-    searching = false,
-  ) => expertIds.filter(id => isDrawerGroupExpanded(id, activeAgentId, toggled, searching));
+describe('filterFlatThreads', () => {
+  const flat = flattenThreads([
+    {
+      agentId: 'coder',
+      name: '代码助手',
+      items: [
+        {
+          threadId: 'c1',
+          title: '修复登录闪退',
+          pinned: false,
+          lastActive: local(2026, 12, 8, 9),
+          activity: 'replying',
+        },
+        {
+          threadId: 'c2',
+          title: '',
+          pinned: false,
+          lastActive: local(2026, 12, 8, 8),
+          activity: 'idle',
+        },
+      ],
+    },
+    {
+      agentId: 'writer',
+      name: 'Writer',
+      items: [
+        {
+          threadId: 'w1',
+          title: '周报草稿',
+          pinned: false,
+          lastActive: local(2026, 12, 8, 7),
+          activity: 'needsAnswer',
+        },
+      ],
+    },
+  ]);
+  const ids = (rows: typeof flat) => rows.map(e => e.thread.threadId);
 
-  it('shows only expert headers when there is no active conversation', () => {
-    expect(expanded(null)).toEqual([]);
+  it('returns everything for a blank query and the all filter', () => {
+    expect(ids(filterFlatThreads(flat, '  ', '新对话'))).toEqual(['c1', 'c2', 'w1']);
   });
 
-  it('expands only the expert for the conversation behind the drawer', () => {
-    expect(expanded('writer')).toEqual(['writer']);
+  it('matches titles and expert names, including pinyin', () => {
+    expect(ids(filterFlatThreads(flat, '登录', '新对话'))).toEqual(['c1']);
+    expect(ids(filterFlatThreads(flat, 'dm', '新对话'))).toEqual(['c1', 'c2']);
+    expect(ids(filterFlatThreads(flat, 'daima', '新对话'))).toEqual(['c1', 'c2']);
+    expect(ids(filterFlatThreads(flat, 'writer', '新对话'))).toEqual(['w1']);
+    expect(ids(filterFlatThreads(flat, 'nothing', '新对话'))).toEqual([]);
   });
 
-  it('honors manual expansion and collapse in either direction', () => {
-    expect(expanded('writer', { writer: false, planner: true })).toEqual(['planner']);
+  it('matches untitled threads by the label shown for them', () => {
+    expect(ids(filterFlatThreads(flat, '新对话', '新对话'))).toEqual(['c2']);
   });
 
-  it('reveals search matches without overwriting manual choices', () => {
-    const toggled = { writer: false, planner: true };
-    expect(expanded('writer', toggled, true)).toEqual(expertIds);
-    expect(expanded('writer', toggled)).toEqual(['planner']);
+  it('narrows by live state and combines with search', () => {
+    expect(ids(filterFlatThreads(flat, '', '新对话', 'replying'))).toEqual(['c1']);
+    expect(ids(filterFlatThreads(flat, '', '新对话', 'needsAnswer'))).toEqual(['w1']);
+    expect(ids(filterFlatThreads(flat, 'dm', '新对话', 'needsAnswer'))).toEqual([]);
   });
 });

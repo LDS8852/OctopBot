@@ -7,12 +7,10 @@ import { ChevronDown } from 'lucide-react-native';
 import { ScreenHeader, TOP_EDGES } from '@/platform/screen-header';
 import { useTabBarFootprint } from '@/platform/tab-bar';
 import { AgentRuntimeBanner } from '@/components/AgentRuntimeBanner';
-import { BottomSheet } from '@/components/BottomSheet';
+import { ExpertPickerSheet, type ExpertActivity } from '@/components/ExpertPickerSheet';
 import { ChatInput } from '@/components/ChatInput';
 import { SuggestionPill } from '@/components/ChatPieces';
 import { AgentAvatar } from '@/components/AgentAvatar';
-import { ListGroup, ListRow } from '@/components/List';
-import { LoadErrorState, RefreshNotice, SkeletonList } from '@/components/ListStates';
 import { PressableScale } from '@/components/PressableScale';
 import { RiseIn } from '@/components/RiseIn';
 import type { AgentSummary, TurnAttachment } from '@/core/api/types';
@@ -20,7 +18,6 @@ import { AgentsApi } from '@/core/api/agents';
 import { classifyLoadError, type LoadErrorKind } from '@/core/api/load-error';
 import { homeDraftKey } from '@/core/drafts';
 import { ThreadsApi } from '@/core/api/threads';
-import { groupExpertsByConnection } from '@/core/bridge/roster';
 import { pickPreferredThread } from '@/core/chat/preferred-thread';
 import { fetchAgents, useAuth } from '@/features/auth';
 import { useAppShell } from '@/features/app-shell';
@@ -28,8 +25,10 @@ import {
   CHAT_ENTER_INSTANT,
   CHAT_ENTER_PARAM,
   consumeChatHomeAgent,
+  consumeExpertPicker,
   consumeFreshChatRise,
   holdBlankChat,
+  subscribeExpertPicker,
   wantsBlankChat,
 } from '@/features/chat-entry';
 import { putChatHandoff } from '@/features/chat-handoff';
@@ -66,7 +65,7 @@ import {
 export default function ChatHomeScreen() {
   const tokens = useTokens();
   const { t: strings, locale } = useI18n();
-  const { openDrawer } = useAppShell();
+  const { openDrawer, drawerGroups } = useAppShell();
   const { httpClient, user, ready, baseUrl } = useAuth();
   const router = useRouter();
   const tabBarFootprint = useTabBarFootprint();
@@ -78,6 +77,9 @@ export default function ChatHomeScreen() {
   const [rosterAttempt, setRosterAttempt] = useState(0);
   const [selected, setSelected] = useState<AgentSummary | null>(null);
   const [pickerOpen, setPickerOpen] = useState(false);
+  // `switch` resumes the picked expert's bound conversation; `new` starts
+  // a blank one. Every 新建对话 entry opens the picker in `new` mode.
+  const [pickerMode, setPickerMode] = useState<'switch' | 'new'>('switch');
   const [prompts, setPrompts] = useState<QuickPromptChoice[]>([]);
   // The expert's own greeting line (server welcome_message), when present.
   const [welcome, setWelcome] = useState<string | null>(null);
@@ -121,6 +123,10 @@ export default function ChatHomeScreen() {
 
   useFocusEffect(
     useCallback(() => {
+      if (consumeExpertPicker()) {
+        setPickerMode('new');
+        setPickerOpen(true);
+      }
       const requestedAgent = consumeChatHomeAgent();
       const fresh = consumeFreshChatRise();
       if (fresh) {
@@ -219,6 +225,20 @@ export default function ChatHomeScreen() {
     }, [clearAttachments, discardDraft, ready, user, httpClient, router]),
   );
 
+  // The drawer and thread compose buttons ask for the picker through
+  // chat-entry; this screen may already be focused under the drawer, so
+  // listen instead of relying on the focus effect alone.
+  useEffect(
+    () =>
+      subscribeExpertPicker(() => {
+        if (consumeExpertPicker()) {
+          setPickerMode('new');
+          setPickerOpen(true);
+        }
+      }),
+    [],
+  );
+
   // Load roster, restore the last-used expert (falls back to `main`).
   useEffect(() => {
     if (!ready || !user) {
@@ -256,11 +276,25 @@ export default function ChatHomeScreen() {
     };
   }, [ready, user, httpClient, rosterAttempt]);
 
-  const grouped = useMemo(
-    () => groupExpertsByConnection(agents, strings.experts.localGroup),
-    [agents, strings.experts.localGroup],
-  );
-  const showGroupHeaders = agents.some(agent => agent.bridge);
+  // Per-expert live state for the picker, from the same groups the drawer
+  // flattens: replying right now, and when they last had a conversation.
+  const activityByAgent = useMemo(() => {
+    const map = new Map<string, ExpertActivity>();
+    for (const group of drawerGroups) {
+      let lastActive: number | null = null;
+      let replying = false;
+      for (const item of group.items) {
+        if (item.activity === 'replying') {
+          replying = true;
+        }
+        if (item.lastActive !== null && (lastActive === null || item.lastActive > lastActive)) {
+          lastActive = item.lastActive;
+        }
+      }
+      map.set(group.agentId, { replying, lastActive });
+    }
+    return map;
+  }, [drawerGroups]);
 
   // Fetch the selected expert's quick prompts whenever the pick changes.
   useEffect(() => {
@@ -375,6 +409,7 @@ export default function ChatHomeScreen() {
     // No expert yet (still loading, failed, or none on the server): keep the
     // draft and let the picker say why.
     if (!selected) {
+      setPickerMode('switch');
       setPickerOpen(true);
       return false;
     }
@@ -414,6 +449,7 @@ export default function ChatHomeScreen() {
   // dials as soon as it opens (the call's tasks land in that conversation).
   const startCall = () => {
     if (!selected) {
+      setPickerMode('switch');
       setPickerOpen(true);
       return;
     }
@@ -430,15 +466,25 @@ export default function ChatHomeScreen() {
     });
   };
 
-  // "New conversation" on the blank chat home: reset in place and let the
-  // content rise in briefly — no page change.
-  const startFresh = () => {
+  // "New conversation" asks which expert first — with many experts, keeping
+  // whoever happened to be selected last is the wrong default. Picking one
+  // resets this screen to a blank conversation with them; it never resumes
+  // their bound thread.
+  const openNewConversationPicker = () => {
     haptics.selection();
+    setPickerMode('new');
+    setPickerOpen(true);
+  };
+
+  const pickNewConversationAgent = (agent: AgentSummary) => {
+    setSelected(agent);
+    setPickerOpen(false);
+    void writeLastAgentId(agent.agent_id);
     holdBlankChat();
     resumeGen.current += 1;
-    settledBlankAgent.current = selected?.agent_id ?? settledBlankAgent.current;
+    settledBlankAgent.current = agent.agent_id;
     setHoldForResume(false);
-    attachmentFlow.clear();
+    clearAttachments();
     discardDraft();
     setFreshKey(key => key + 1);
   };
@@ -457,7 +503,7 @@ export default function ChatHomeScreen() {
             onMenu={openDrawer}
             onCall={voiceCallAudioSupported ? startCall : undefined}
             callLabel={strings.call.start}
-            onCompose={startFresh}
+            onCompose={openNewConversationPicker}
           />
           {holdForResume ? <View style={styles.fill} /> : null}
           {/* Scrolls only when the keyboard leaves less room than the
@@ -506,7 +552,10 @@ export default function ChatHomeScreen() {
                     styles.selector,
                     { backgroundColor: tokens.surface, shadowColor: tokens.shadowSoft },
                   ]}
-                  onPress={() => setPickerOpen(true)}
+                  onPress={() => {
+                    setPickerMode('switch');
+                    setPickerOpen(true);
+                  }}
                 >
                   {selected ? (
                     <>
@@ -606,63 +655,25 @@ export default function ChatHomeScreen() {
           )}
         </KeyboardInsetView>
 
-        <BottomSheet
+        <ExpertPickerSheet
           visible={pickerOpen}
           onClose={() => setPickerOpen(false)}
-          dismissLabel={strings.a11y.closeSheet}
-          title={strings.chatHome.chooseExpert}
-          subtitle={strings.chatHome.chooseExpertHint}
-          scroll
-          testID="expert-sheet"
-        >
-          <View style={styles.sheetBody}>
-            {rosterError !== null && agents.length === 0 ? (
-              <LoadErrorState
-                title={strings.experts.errorTitle}
-                error={rosterError}
-                onRetry={retryRoster}
-                retryTestID="expert-sheet-error"
-              />
-            ) : !rosterLoaded && agents.length === 0 ? (
-              <SkeletonList rows={4} />
-            ) : agents.length > 0 ? (
-              grouped.map(group => (
-                <ListGroup key={group.key} header={showGroupHeaders ? group.label : undefined}>
-                  {group.agents.map((agent, index) => (
-                    <ListRow
-                      tag={remoteExpertTag(agent, strings.experts.remoteTag)}
-                      key={agent.agent_id}
-                      title={agent.name}
-                      subtitle={agent.description ?? undefined}
-                      leading={
-                        <AgentAvatar
-                          name={agent.name}
-                          iconName={agent.icon_name}
-                          iconUrl={agent.icon_url}
-                          color={agent.color}
-                          size={32}
-                          fallbackTextSecondary={tokens.textSecondary}
-                        />
-                      }
-                      selected={selected?.agent_id === agent.agent_id}
-                      last={index === group.agents.length - 1}
-                      testID={`expert-option-${agent.agent_id}`}
-                      onPress={() => pickAgent(agent)}
-                    />
-                  ))}
-                </ListGroup>
-              ))
-            ) : (
-              <Text style={[styles.sheetEmpty, { color: tokens.textSecondary }]}>
-                {strings.chatHome.noExperts}
-              </Text>
-            )}
-
-            {rosterError !== null && agents.length > 0 ? (
-              <RefreshNotice onRetry={retryRoster} testID="expert-sheet-refresh-failed" />
-            ) : null}
-          </View>
-        </BottomSheet>
+          title={
+            pickerMode === 'new' ? strings.chatHome.newConversation : strings.chatHome.chooseExpert
+          }
+          subtitle={
+            pickerMode === 'new'
+              ? strings.chatHome.newConversationHint
+              : strings.chatHome.chooseExpertHint
+          }
+          agents={agents}
+          rosterLoaded={rosterLoaded}
+          rosterError={rosterError}
+          onRetryRoster={retryRoster}
+          selectedAgentId={selected?.agent_id ?? null}
+          activityByAgent={activityByAgent}
+          onPick={pickerMode === 'new' ? pickNewConversationAgent : pickAgent}
+        />
       </SafeAreaView>
     </View>
   );
@@ -731,17 +742,6 @@ const styles = StyleSheet.create({
   selectorTag: {
     ...typeScale.caption1,
     flexShrink: 1,
-  },
-  sheetBody: {
-    paddingHorizontal: layout.screenMargin,
-    paddingTop: 4,
-    paddingBottom: 8,
-    gap: 12,
-  },
-  sheetEmpty: {
-    ...typeScale.subheadline,
-    textAlign: 'center',
-    paddingVertical: 24,
   },
   pills: {
     marginTop: 20,

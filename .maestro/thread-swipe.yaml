@@ -11,7 +11,7 @@ appId: com.tencent.octopbot
     visible:
       id: 'drawer-tasks'
     timeout: 15000
-- runFlow: subflows/expand-first-drawer-group.yaml
+- runFlow: subflows/wait-for-drawer-tasks.yaml
 - scrollUntilVisible:
     element:
       id: 'drawer-thread-.*'
