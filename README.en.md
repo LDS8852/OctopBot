@@ -10,7 +10,7 @@ A personal fork of [jubaoliang/OctopBot](https://github.com/jubaoliang/OctopBot)
 
 - **Android**: APK from the [latest Release](https://github.com/LDS8852/OctopBot/releases/latest).
   Package `io.github.lds8852.octopbot` coexists with the official app and upgrades in place.
-- **iOS**: no directly installable build yet (no Apple Developer certificate; unsigned IPAs cannot be installed).
+- **iOS**: no directly installable build (no Apple Developer certificate); an [unsigned IPA](https://github.com/LDS8852/OctopBot/releases/tag/v1.0.0-alpha.11-custom.1-ios-unsigned) is available for developers to re-sign themselves.
 
 ## Differences from upstream
 
