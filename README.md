@@ -1,119 +1,72 @@
-<div align="center">
+# OctopBot 自用版
 
-<img src="docs/design/screenshots/chat-home.png" alt="Chat home" width="200" />
-<img src="docs/design/screenshots/main-chat.png" alt="Streaming chat" width="200" />
-<img src="docs/design/screenshots/sidebar-1.png" alt="Task tree drawer" width="200" />
+基于 [jubaoliang/OctopBot](https://github.com/jubaoliang/OctopBot)（Octop 官方移动端，MIT）的个人二开版本，针对**专家多、任务多**的用户优化左侧任务栏与新建对话流程。
 
-# OctopBot
+> 非官方 fork，与 Octop 官方及上游作者无关。自用版的问题请在本仓库提 Issue，不要去上游反馈。
+> English summary: [README.en.md](README.en.md)
 
-**The official mobile client for [Octop](https://github.com/TencentCloud/Octop)** — a smarter, self-hosted AI assistant: multi-user, multi-agent.
+## 下载
 
-English | [简体中文](README.zh-CN.md)
+- **Android**：[最新 Release](https://github.com/LDS8852/OctopBot/releases/latest) 下载 APK 直接安装。包名 `io.github.lds8852.octopbot`，可与官方版共存、互不覆盖；后续自用版可覆盖升级（同一签名）。
+- **iOS**：暂无可直接安装的包（无 Apple 开发者证书，未签名 IPA 无法直装）。有进展会在 Release 说明。
 
-_Preview images are design frames; real-app screenshots land as the UI passes final polish._
+## 与官方版的差异
 
-</div>
+| 功能 | 官方版 | 自用版 |
+|---|---|---|
+| 抽屉任务列表 | 按专家分组、逐个展开找任务 | **跨专家平铺、按时间降序**，置顶/今天/昨天/7 天内/更早分区 |
+| 任务行信息 | 只有标题 | 标题 + 相对时间 + 未读数，第二行小字标**专家名称** |
+| 执行状态 | 分组内才看得到 | 行内直接显示**执行中**（脉冲点 + 动画）/ **待你回复**，另有状态筛选 chips |
+| 新建对话 | 沿用上次选中的专家 | **先选专家**：名称模糊搜索 + 拼音全拼/首字母（如 `dm` 命中「代码」），最近使用快捷入口 |
+| 任务搜索 | 按标题/专家名 | 标题与专家名均支持拼音全拼/首字母/模糊匹配 |
+| 次级导航 | 知识库/连接应用/用量各占一行 | 压缩为一行紧凑入口，给任务列表留空间 |
 
----
+其余功能（流式对话、专家名册、自动化、深浅色与强调色、双语界面）与官方版一致。
 
-## ✨ Highlights
+## 安装与使用
 
-- **Chat-first companion** for your self-hosted Octop server: streaming conversations with every expert you run, wherever the server is.
-- **Contract-first** — the app speaks the server's documented HTTP + WebSocket API (pinned in [`docs/api-contract.md`](docs/api-contract.md)); no scraping, no private endpoints.
-- **Portable core** — all business logic (API clients, chat socket, state) is pure TypeScript with zero `react-native` imports, ready for additional platforms.
-- **Self-hosted only** — no cloud backend, no telemetry, no bundled credentials: your server URL and session live in the device secure store.
+1. 先有可访问的 Octop 服务端（自建，见 [Octop 官方仓库](https://github.com/TencentCloud/Octop)）。
+2. 安装 APK，打开后填服务端地址、用户名、密码登录。局域网 HTTP 地址可填（会有一次性提醒）；证书校验不会被绕过。
+3. 升级：直接下载新版 APK 覆盖安装，登录态与数据保留。卸载重装会清数据。
 
-## 🤔 Features
+校验下载包：Release 附 `SHA256SUMS`；签名证书 SHA-256 指纹
+`6A:92:9C:38:B4:96:8F:13:06:D2:2C:46:99:4E:6D:B6:55:1E:AC:9E:58:BC:22:EB:B9:BD:8C:0D:31:52:83:EF`。
 
-| Area       | What you get                                                                                                                 |
-| ---------- | ---------------------------------------------------------------------------------------------------------------------------- |
-| Chat       | Real-time streaming over WebSocket, live Markdown rendering (code blocks, lists, quotes), tool-call summaries, mid-turn stop |
-| Experts    | Full roster with per-expert icon & brand color; start any conversation in one tap                                            |
-| History    | Threads grouped per expert in the drawer; opening one replays it in place                                                    |
-| Automation | Cron jobs per expert with instant enable/disable toggles                                                                     |
-| Theming    | Light/dark + accent palettes; the default is the design language: monochrome ink                                             |
-| Platform   | Drawer navigation (no tab bar), native iOS menus and headers, safe-area aware everywhere                                     |
-| i18n       | Full Chinese and English UI                                                                                                  |
+## 配套项目：Octop Lite 主题（Web 端）
 
-## 🧭 Roadmap
+专家多时，Web 端同样难找会话。作者的另一项目
+[**Octop Lite Full 主题**](https://github.com/LDS8852/octop-theme)：
+跨专家最近会话、Ctrl/Cmd+K 拼音标题搜索、运行状态中心，官方全部页面原样保留。
+Web 端用 Lite 主题、手机上用本自用版，是一套组合。
 
-- ✅ Shipped: streaming chat, expert roster, thread history, cron automation, message actions (copy / select text / share / regenerate / edit and resend / branch from a reply), read-only conversation links, bilingual UI, theming
-- 🔨 In progress: knowledge-base browsing, Release builds
-- 🔜 Planned: push notifications (proactive care), expert hub install, HarmonyOS via [expo-harmony](https://github.com/renbaoshuo/expo-harmony) on the same JS codebase
+## 定制与配置服务
 
-## 🚀 Quick start
+两个项目都免费开源。也接付费定制（主题/移动端小定制、功能定制、Octop 落地配置、模型路由调优），
+完整菜单与价格见[主题仓库「定制与配置服务」](https://github.com/LDS8852/octop-theme#定制与配置服务)，
+有需要通过 GitHub Issues 留言。付费服务为作者个人服务，与 Octop 官方无关。
 
-**1. Run an Octop server** (if you don't have one yet) — see the [Octop quick start](https://github.com/TencentCloud/Octop#-quick-start): install, `octop init`, `octop run`.
+## 支持作者
 
-**2. Build and launch the app** (Node 20+, [pnpm](https://pnpm.io) 10+, Xcode or Android Studio):
+如果跨专家平铺帮你省了找任务的时间，点个 **Star** 让更多专家多的用户看到，就是很大的支持。
+
+也欢迎请作者喝杯咖啡，捐赠完全自愿、不影响任何功能。收款码只认本仓库与主题仓库内这一张，私聊发来的二维码不要扫。
+
+<img src="docs/donate-wechat.png" alt="微信收款码" width="260">
+
+## 自行构建
 
 ```bash
-git clone https://github.com/jubaoliang/OctopBot.git
+git clone https://github.com/LDS8852/OctopBot.git
 cd OctopBot
+git switch custom
 pnpm install
-pnpm run ios        # or: pnpm run android — first run compiles the native project
+pnpm run android   # 或 pnpm run ios
 ```
 
-**3. Sign in** — enter your server URL (for example `https://octop.example.com`), username, and password. LAN HTTP servers are supported with a one-time warning; certificate validation is never bypassed.
+分支说明：`main`/`develop` 为上游镜像；`custom` 为自用版（应用标识、签名、README）；
+可回馈上游的功能在 `feature/*` 分支开发并提 PR 到上游 `develop`。
 
-## 🏗️ Tech stack
+## 致谢与许可证
 
-| Layer            | Technology                                                                               |
-| ---------------- | ---------------------------------------------------------------------------------------- |
-| Framework        | Expo SDK 58, React Native 0.88, expo-router                                              |
-| Language         | TypeScript 6 (strict), React Compiler                                                    |
-| Motion           | Reanimated 4 + worklets, Gesture Handler                                                 |
-| Native surface   | expo-glass-effect (iOS 26 Liquid Glass), expo-blur fallback, expo-secure-store           |
-| Backend contract | REST + WebSocket per [`docs/api-contract.md`](docs/api-contract.md) (server Octop 1.0.x) |
-| Tests            | Vitest, Maestro E2E                                                                      |
-| Quality gates    | ESLint (strict, type-checked), Prettier, commitlint + Conventional Commits               |
-
-## 🧪 Testing
-
-- **Unit** (`pnpm test`) — parsers, formatters, API clients, chat-socket handshake contract.
-- **Integration** (opt-in) — multi-expert × multi-thread scenario against a real server, exercising the app's own clients end to end:
-
-  ```bash
-  OCTOP_E2E_URL=https://octop.example.com \
-  OCTOP_E2E_USER=alice OCTOP_E2E_PW=secret \
-  npx jest integration.scenario
-  ```
-
-- **E2E** ([Maestro](https://docs.maestro.dev/)) — user-journey flows in `.maestro/`: `maestro test .maestro/`.
-
-## 📦 Release builds
-
-`main` is the production branch; day-to-day work lands on `develop` (see [`CONTRIBUTING.md`](CONTRIBUTING.md)). Store releases are built by [`.github/workflows/release.yml`](.github/workflows/release.yml) on a `v*` tag **on `main`**: Gradle compiles a signed Android APK, attaches it to the GitHub Release, then uploads it to COS at `octopbot/release/<version>/`. No Expo account is needed. The four `ANDROID_KEYSTORE_*` repo secrets carry the signing credentials, and the five `RELEASE_COS_*` secrets (same names as the Octop server repo) carry the bucket — never commit keystores, passwords, or COS keys. iOS is not built yet; it needs an Apple Developer account. Before any Play upload, verify the artifact is **not** debug-signed:
-
-```bash
-apksigner verify --print-certs path/to/app.apk
-# Reject if the certificate CN is Android Debug or the alias is androiddebugkey.
-```
-
-Local `android/` trees from `expo prebuild` still default release to the debug keystore; do not distribute those APKs.
-
-## 📁 Project layout
-
-```
-src/
-  app/          # expo-router screens
-  components/   # shared UI (drawer, markdown turns, avatars)
-  core/         # pure TS: API clients, chat WebSocket, contract types
-  features/     # auth, app shell
-  platform/     # per-platform capability wrappers (glass, secure storage)
-  i18n/ theme/  # zh/en strings; design tokens, palettes
-docs/           # pinned API contract + design snapshots
-.maestro/       # E2E flows
-```
-
-## 🔒 Security & privacy
-
-The app is a thin client to **your** server: no telemetry, no analytics, no third-party network calls. The session token and server URL are stored in the OS secure store (Keychain / Keystore), requests never log credentials, and sliding token renewal is transparent. The same policy applies to this repository: no secrets, personal data, or machine-identifying content in code, docs, or commits.
-
-## 🤝 Contributing
-
-See [`CONTRIBUTING.md`](CONTRIBUTING.md) for setup, commit style, E2E expectations, and the **Acknowledgements / `pnpm run licenses`** rule (every production dependency must appear on the in-app Acknowledgements screen). For server-side feature discussions, join the [Octop community](https://github.com/TencentCloud/Octop#-community).
-
-## 📄 License
-
-[MIT](LICENSE)
+感谢上游 [jubaoliang/OctopBot](https://github.com/jubaoliang/OctopBot) 与
+[TencentCloud/Octop](https://github.com/TencentCloud/Octop)。本仓库遵循 MIT 许可证，见 [LICENSE](LICENSE)。
