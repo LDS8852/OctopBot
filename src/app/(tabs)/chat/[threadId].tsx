@@ -141,7 +141,6 @@ import { useAgentRuntime } from '@/features/useAgentRuntime';
 import { HitlCallSummary, HitlPolicyNotice, HitlSessionChoices } from '@/features/chat-hitl';
 import { HitlQuestionStepper } from '@/features/chat-question-card';
 import { useNotifications } from '@/features/notifications-context';
-import { logConnection } from '@/core/connection-log';
 import { useDeviceTools } from '@/features/device-tools-context';
 import { markFreshChatRise, requestExpertPicker } from '@/features/chat-entry';
 import { takeChatHandoff } from '@/features/chat-handoff';
@@ -958,6 +957,13 @@ export default function ThreadScreen() {
   );
 
   // httpClient flows through a ref: identity changes (logout, URL switch)
+  // handleFrame's identity churns across renders (its own deps include
+  // navigation/runtime callbacks); keying the socket bootstrap on it ripped
+  // the live socket every render (connect -> close loop, send always
+  // failing, Maximum update depth on first send). Route frames through a
+  // ref so the bootstrap keys on session identity only.
+  const handleFrameRef = useRef(handleFrame);
+  handleFrameRef.current = handleFrame;
   // must not rip the live socket; the effect keys on session identity.
   const httpClientRef = useRef(httpClient);
   useEffect(() => {
@@ -991,31 +997,6 @@ export default function ThreadScreen() {
     };
   }, [agentId, policyProbeThread]);
 
-  // Diagnostic (custom build): which bootstrap dep churns and rips the socket?
-  const bootstrapDepsRef = useRef<Record<string, unknown>>({});
-  useEffect(() => {
-    const deps: Record<string, unknown> = {
-      baseUrl,
-      user,
-      autoText,
-      autoAttachments,
-      externalDraft,
-      handleFrame,
-      agentId,
-      sessionGeneration,
-      setActiveChat,
-    };
-    const changed = Object.keys(deps).filter(
-      key => bootstrapDepsRef.current[key] !== deps[key],
-    );
-    bootstrapDepsRef.current = deps;
-    logConnection({
-      socket: 'chat',
-      status: 'connecting',
-      detail: `bootstrap deps changed: ${changed.join(',') || 'none'}`,
-    });
-  });
-
   useEffect(() => {
     if (!baseUrl || !user) {
       return;
@@ -1035,7 +1016,7 @@ export default function ThreadScreen() {
       tokenFactory: () => Promise.resolve(tokenRef.current),
       onFrame: frame => {
         if (!disposed) {
-          handleFrame(frame);
+          handleFrameRef.current(frame);
         }
       },
       onStatus: status => {
@@ -1326,7 +1307,6 @@ export default function ThreadScreen() {
     autoText,
     autoAttachments,
     externalDraft,
-    handleFrame,
     agentId,
     sessionGeneration,
     setActiveChat,
