@@ -335,6 +335,7 @@ export function AppDrawer({
     // gesture (two-finger Z) closes it.
     <View
       style={StyleSheet.absoluteFill}
+      pointerEvents={visible ? 'auto' : 'none'}
       accessibilityViewIsModal={visible}
       onAccessibilityEscape={onClose}
     >
@@ -418,17 +419,17 @@ export function AppDrawer({
                 testID="drawer-experts"
                 onPress={() => onNavigate('experts')}
               />
-              <NavRow
-                icon={<Clock size={20} color={t.textBody} />}
-                label={strings.tabs.automation}
-                selected={section === 'automation'}
-                testID="drawer-automation"
-                onPress={() => onNavigate('automation')}
-              />
               <View style={[styles.navDivider, { backgroundColor: t.separator }]} />
               {/* Secondary destinations share one compact row so the task
               list keeps the height; labels stay, targets stay 44pt. */}
-              <View style={styles.secondaryRow}>
+              <View style={styles.secondaryRow} testID="drawer-secondary-row">
+                <SecondaryNavItem
+                  icon={<Clock size={19} color={t.textBody} />}
+                  label={strings.tabs.automation}
+                  selected={section === 'automation'}
+                  testID="drawer-automation"
+                  onPress={() => onNavigate('automation')}
+                />
                 <SecondaryNavItem
                   icon={<BookOpen size={19} color={t.textBody} />}
                   label={strings.drawer.knowledge}
@@ -674,12 +675,14 @@ function SecondaryNavItem({
   icon,
   label,
   accessibilityLabel,
+  selected,
   testID,
   onPress,
 }: {
   icon: ReactNode;
   label: string;
   accessibilityLabel?: string;
+  selected?: boolean;
   testID: string;
   onPress: () => void;
 }) {
@@ -689,6 +692,7 @@ function SecondaryNavItem({
     <PressableHighlight
       accessibilityRole="button"
       accessibilityLabel={accessibilityLabel ?? label}
+      accessibilityState={{ selected: selected ?? false }}
       testID={testID}
       highlightInset="flush"
       highlightRadius={radius.card}
@@ -696,7 +700,11 @@ function SecondaryNavItem({
       {...tap}
     >
       {icon}
-      <Text style={[styles.secondaryLabel, { color: t.textSecondary }]} numberOfLines={1}>
+      <Text
+        style={[styles.secondaryLabel, { color: t.textSecondary }]}
+        numberOfLines={1}
+        maxFontSizeMultiplier={1.2}
+      >
         {label}
       </Text>
     </PressableHighlight>

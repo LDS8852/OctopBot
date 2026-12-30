@@ -11,7 +11,8 @@ import { StatusBar } from 'expo-status-bar';
 import { useEffect, useMemo } from 'react';
 import { View } from 'react-native';
 import Animated from 'react-native-reanimated';
-import { GestureHandlerRootView } from 'react-native-gesture-handler';
+import { scheduleOnRN } from 'react-native-worklets';
+import { Gesture, GestureDetector, GestureHandlerRootView } from 'react-native-gesture-handler';
 import { enableFreeze } from 'react-native-screens';
 
 import { AppDrawer } from '@/components/AppDrawer';
@@ -50,6 +51,16 @@ import {
  * animate over that background, never over the raw window.
  */
 const APP_ROOT_STYLE = { flex: 1 } as const;
+// Left-edge strip that summons the drawer on a rightward swipe. Narrow so
+// chat horizontal scrolling only loses touches that start at the very edge.
+const EDGE_STRIP_STYLE = {
+  position: 'absolute',
+  left: 0,
+  top: 0,
+  bottom: 0,
+  width: 20,
+  zIndex: 5,
+} as const;
 
 void SplashScreen.preventAutoHideAsync().catch(() => {
   // The splash screen may already be hidden during fast refresh or headless rendering.
@@ -77,7 +88,7 @@ function RootNavigator() {
   const stackAnimation = useStackAnimation();
   const {
     drawerOpen,
-    drawerPresented,
+    openDrawer,
     closeDrawer,
     finishDrawerClose,
     drawerGroups,
@@ -91,6 +102,22 @@ function RootNavigator() {
   const { ready, user } = useAuth();
   const { t: strings } = useI18n();
   const segments = useSegments();
+  // Left-edge rightward swipe summons the drawer (trigger-style: the
+  // existing timing animation finishes the open). Vertical/diagonal
+  // movement fails the gesture so scrolling is untouched.
+  const edgeOpenGesture = useMemo(
+    () =>
+      Gesture.Pan()
+        .activeOffsetX(12)
+        .failOffsetY([-12, 12])
+        .onUpdate(event => {
+          'worklet';
+          if (event.translationX > 24) {
+            scheduleOnRN(openDrawer);
+          }
+        }),
+    [openDrawer],
+  );
   // Top-level swaps (splash → login, splash → app, login → app) share one
   // fade pair with the splash exit so the handover reads as one surface.
   const { entering: branchEntering, exiting: branchExiting } = useBranchFade();
@@ -191,7 +218,12 @@ function RootNavigator() {
               {/* Device actions waiting on a thread that is not on screen. */}
               <DeviceApprovalBanner />
             </View>
-            {drawerPresented ? (
+            {!drawerOpen ? (
+              <GestureDetector gesture={edgeOpenGesture}>
+                <View style={EDGE_STRIP_STYLE} />
+              </GestureDetector>
+            ) : null}
+            {(
               <AppDrawer
                 visible={drawerOpen}
                 onClose={closeDrawer}
@@ -214,7 +246,7 @@ function RootNavigator() {
                 onThreadDelete={deleteThread}
                 showRemoteDesktop={canUseRemoteDesktop(user)}
               />
-            ) : null}
+            )}
           </Animated.View>
         )}
       </View>

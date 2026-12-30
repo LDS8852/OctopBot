@@ -21,7 +21,6 @@ interface Props {
 
 interface State {
   error: Error | null;
-  componentStack?: string;
 }
 
 /**
@@ -35,9 +34,8 @@ export class ErrorBoundary extends Component<Props, State> {
     return { error };
   }
 
-  componentDidCatch(_error: Error, info: ErrorInfo): void {
-    // Diagnostic build only: keep the component stack for the crash screen.
-    this.setState({ componentStack: info.componentStack ?? undefined });
+  componentDidCatch(_error: Error, _info: ErrorInfo): void {
+    // Intentionally no logging of message/stack — those can carry user text.
   }
 
   private retry = (): void => {
@@ -53,15 +51,6 @@ export class ErrorBoundary extends Component<Props, State> {
       <View style={[styles.screen, { backgroundColor: colors.bg }]} accessibilityRole="alert">
         <Text style={[styles.title, { color: colors.textPrimary }]}>{this.props.title}</Text>
         <Text style={[styles.hint, { color: colors.textSecondary }]}>{this.props.hint}</Text>
-        {/* OctopBot 自用诊断版：显示错误原文便于截图定位，正式版移除 */}
-        <Text selectable style={[styles.hint, { color: colors.textSecondary, fontSize: 11 }]}>
-          {String(this.state.error?.message ?? this.state.error)}
-          {'\n'}
-          {String(this.state.componentStack ?? this.state.error?.stack ?? '')
-            .split('\n')
-            .slice(0, 14)
-            .join('\n')}
-        </Text>
         <PressableScale
           accessibilityRole="button"
           testID="error-boundary-retry"
