@@ -93,7 +93,14 @@ export function AppHeader({
             <ChevronLeft size={26} color={t.textBody} />
           </IconButton>
         ) : (
-          <IconButton label={strings.a11y.menu} testID="header-menu" onPress={onMenu}>
+          <IconButton
+            label={strings.a11y.menu}
+            testID="header-menu"
+            onPress={() => {
+              haptics.selection();
+              onMenu?.();
+            }}
+          >
             <IconHamburger width={20} height={20} color={t.textBody} />
           </IconButton>
         )}

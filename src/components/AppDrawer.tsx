@@ -248,6 +248,10 @@ export function AppDrawer({
       ),
     [flatThreads, query, strings.chat.newThread, activityFilter, now],
   );
+  const listSections = useMemo(
+    () => shownSections.map(({ section, items }) => ({ title: section, data: items })),
+    [shownSections],
+  );
   // Chips earn their row only while something is live — or while a filter
   // is active, so a task finishing under the reader cannot strand them on
   // an empty list with no way back to 全部.
@@ -498,10 +502,7 @@ export function AppDrawer({
 
               <SectionList
                 style={styles.tasksScroll}
-                sections={shownSections.map(({ section: dateSection, items }) => ({
-                  title: dateSection,
-                  data: items,
-                }))}
+                sections={listSections}
                 keyExtractor={({ group, thread }) => `${group.agentId}\n${thread.threadId}`}
                 initialNumToRender={12}
                 maxToRenderPerBatch={8}

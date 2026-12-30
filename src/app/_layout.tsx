@@ -58,7 +58,7 @@ const EDGE_STRIP_STYLE = {
   left: 0,
   top: 0,
   bottom: 0,
-  width: 36,
+  width: 48,
   zIndex: 5,
 } as const;
 
@@ -221,7 +221,7 @@ function RootNavigator() {
             </View>
             {!drawerOpen ? (
               <GestureDetector gesture={edgeOpenGesture}>
-                <View style={EDGE_STRIP_STYLE} />
+                <View style={EDGE_STRIP_STYLE} collapsable={false} />
               </GestureDetector>
             ) : null}
             {(

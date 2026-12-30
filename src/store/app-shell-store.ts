@@ -493,10 +493,9 @@ export const useAppShellStore = create<AppShellStoreState>((set, get) => ({
     })();
   },
   openDrawer: () => {
-    set({ drawerPresented: true, drawerOpen: true });
     const agentIds = new Set(agentsWithActivity(groupsRef.current));
     const active = openChatRef.current;
-    set({ drawerActiveChat: active });
+    set({ drawerPresented: true, drawerOpen: true, drawerActiveChat: active });
     if (active) {
       agentIds.add(active.agentId);
     }
