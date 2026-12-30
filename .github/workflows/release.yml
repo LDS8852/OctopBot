@@ -43,7 +43,9 @@ name: Release
 
 on:
   push:
-    tags: ['v*']
+    # Custom fork releases use -custom.N tags and must not run the
+    # official publish pipeline.
+    tags: ['v*', '!v*-custom.*']
   # Allow Auto Tag On Release Merge to cascade after a GITHUB_TOKEN tag push
   # (token-authored pushes do not retrigger push workflows).
   workflow_dispatch:
