@@ -500,9 +500,13 @@ export const useAppShellStore = create<AppShellStoreState>((set, get) => ({
     if (active) {
       agentIds.add(active.agentId);
     }
-    for (const agentId of agentIds) {
-      get().refreshAgentThreads(agentId);
-    }
+    // Refresh after the open animation so the response cannot update the
+    // store (and re-render the list) mid-animation.
+    setTimeout(() => {
+      for (const agentId of agentIds) {
+        get().refreshAgentThreads(agentId);
+      }
+    }, 260);
   },
   navigate: route => {
     set({ drawerOpen: false });

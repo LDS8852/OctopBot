@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { memo, useState } from 'react';
 import { Alert, StyleSheet, Text, View } from 'react-native';
 import Animated, { useReducedMotion } from 'react-native-reanimated';
 import { Pin } from 'lucide-react-native';
@@ -56,7 +56,7 @@ const pulse = {
  * long-press menu: a row this narrow cannot carry swipe action panels
  * without the title disappearing behind them.
  */
-export function DrawerThreadRow({
+export const DrawerThreadRow = memo(function DrawerThreadRow({
   group,
   thread,
   title,
@@ -231,7 +231,7 @@ export function DrawerThreadRow({
       />
     </>
   );
-}
+});
 
 const styles = StyleSheet.create({
   row: {

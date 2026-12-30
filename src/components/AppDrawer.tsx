@@ -3,7 +3,7 @@ import {
   type GestureResponderEvent,
   Keyboard,
   Pressable,
-  ScrollView,
+  SectionList,
   StyleSheet,
   Text,
   View,
@@ -256,7 +256,7 @@ export function AppDrawer({
 
   useEffect(() => {
     if (visible) {
-      progress.set(withTiming(1, { duration: motion.sheet, easing: EASE_SHEET }));
+      progress.set(withTiming(1, { duration: motion.state, easing: EASE_SHEET }));
       return;
     }
     // The search keyboard must not outlive the panel.
@@ -496,58 +496,61 @@ export function AppDrawer({
                 </View>
               ) : null}
 
-              <ScrollView
+              <SectionList
                 style={styles.tasksScroll}
-                // Content width follows the scroll view; the list locks to
-                // the vertical axis so a sideways drag cannot move it.
+                sections={shownSections.map(({ section: dateSection, items }) => ({
+                  title: dateSection,
+                  data: items,
+                }))}
+                keyExtractor={({ group, thread }) => `${group.agentId}\n${thread.threadId}`}
+                initialNumToRender={12}
+                maxToRenderPerBatch={8}
+                windowSize={5}
+                updateCellsBatchingPeriod={50}
+                removeClippedSubviews
+                stickySectionHeadersEnabled={false}
                 alwaysBounceHorizontal={false}
                 directionalLockEnabled
                 overScrollMode="never"
                 contentContainerStyle={styles.tasksScrollContent}
                 showsVerticalScrollIndicator={false}
                 showsHorizontalScrollIndicator={false}
-                // Scrolling the results puts the search keyboard away; a tap
-                // on a row still lands while it is up.
                 keyboardDismissMode="on-drag"
                 keyboardShouldPersistTaps="handled"
-              >
-                {shownSections.map(({ section: dateSection, items }) => (
-                  <Fragment key={dateSection}>
-                    <Text
-                      accessibilityRole="header"
-                      style={[styles.sectionLabel, { color: t.textTertiary }]}
-                      numberOfLines={1}
-                    >
-                      {strings.drawer.sections[dateSection]}
-                    </Text>
-                    {items.map(({ group, thread }) => {
-                      const title = thread.title || strings.chat.newThread;
-                      return (
-                        <DrawerThreadRow
-                          key={`${group.agentId}\n${thread.threadId}`}
-                          group={group}
-                          thread={thread}
-                          title={title}
-                          now={now}
-                          active={
-                            activeChat?.agentId === group.agentId &&
-                            activeChat?.threadId === thread.threadId
-                          }
-                          onOpen={() => onThreadPress(group, { ...thread, title })}
-                          onPin={() => onThreadPin(group, thread)}
-                          onRename={() => {
-                            releaseSearch();
-                            setRenameTarget({ group, thread });
-                            setRenameOpen(true);
-                          }}
-                          onDelete={() => onThreadDelete(group, thread)}
-                          onActionsOpen={releaseSearch}
-                        />
-                      );
-                    })}
-                  </Fragment>
-                ))}
-                {shownSections.length === 0 ? (
+                renderSectionHeader={({ section: { title: dateSection } }) => (
+                  <Text
+                    accessibilityRole="header"
+                    style={[styles.sectionLabel, { color: t.textTertiary }]}
+                    numberOfLines={1}
+                  >
+                    {strings.drawer.sections[dateSection]}
+                  </Text>
+                )}
+                renderItem={({ item: { group, thread } }) => {
+                  const title = thread.title || strings.chat.newThread;
+                  return (
+                    <DrawerThreadRow
+                      group={group}
+                      thread={thread}
+                      title={title}
+                      now={now}
+                      active={
+                        activeChat?.agentId === group.agentId &&
+                        activeChat?.threadId === thread.threadId
+                      }
+                      onOpen={() => onThreadPress(group, { ...thread, title })}
+                      onPin={() => onThreadPin(group, thread)}
+                      onRename={() => {
+                        releaseSearch();
+                        setRenameTarget({ group, thread });
+                        setRenameOpen(true);
+                      }}
+                      onDelete={() => onThreadDelete(group, thread)}
+                      onActionsOpen={releaseSearch}
+                    />
+                  );
+                }}
+                ListEmptyComponent={
                   <View testID="drawer-search-empty">
                     <EmptyState
                       icon={<Search size={22} color={t.textTertiary} />}
@@ -562,8 +565,8 @@ export function AppDrawer({
                       inline
                     />
                   </View>
-                ) : null}
-              </ScrollView>
+                }
+              />
             </View>
 
             <View style={[styles.footer, { borderTopColor: t.separator }]}>
