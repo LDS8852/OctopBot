@@ -58,7 +58,7 @@ const EDGE_STRIP_STYLE = {
   left: 0,
   top: 0,
   bottom: 0,
-  width: 20,
+  width: 36,
   zIndex: 5,
 } as const;
 
@@ -108,11 +108,12 @@ function RootNavigator() {
   const edgeOpenGesture = useMemo(
     () =>
       Gesture.Pan()
-        .activeOffsetX(12)
+        .activeOffsetX(4)
+        .minDistance(4)
         .failOffsetY([-12, 12])
         .onUpdate(event => {
           'worklet';
-          if (event.translationX > 24) {
+          if (event.translationX > 8) {
             scheduleOnRN(openDrawer);
           }
         }),
