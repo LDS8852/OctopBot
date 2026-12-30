@@ -56,7 +56,8 @@ const APP_ROOT_STYLE = { flex: 1 } as const;
 const EDGE_STRIP_STYLE = {
   position: 'absolute',
   left: 0,
-  top: 0,
+  // Below the header so the menu button stays tappable.
+  top: 120,
   bottom: 0,
   width: 48,
   zIndex: 5,
