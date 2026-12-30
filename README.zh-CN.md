@@ -10,7 +10,7 @@
 ## 下载
 
 - **Android**：[最新 Release](https://github.com/LDS8852/OctopBot/releases/latest) 下载 APK 直接安装。包名 `io.github.lds8852.octopbot`，可与官方版共存、互不覆盖；后续自用版可覆盖升级（同一签名）。
-- **iOS**：作者没有 iPhone，无法测试，暂不提供 iOS 构建。如有需要请在 [iOS 需求收集 issue](https://github.com/LDS8852/OctopBot/issues) 留言，需求多时可提供未签名 IPA 供自行重签（需自备 Apple ID 用 AltStore/SideStore 等工具签名，免费证书约 7 天过期，未经真机测试，问题请在 issue 反馈）。
+- **iOS**：作者没有 iPhone，无法测试，暂不提供 iOS 构建。如有需要请在 [iOS 需求收集 issue](https://github.com/LDS8852/OctopBot/issues/1) 留言，需求多时可提供未签名 IPA 供自行重签（需自备 Apple ID 用 AltStore/SideStore 等工具签名，免费证书约 7 天过期，未经真机测试，问题请在 issue 反馈）。
 
 ## 与官方版的差异
 
